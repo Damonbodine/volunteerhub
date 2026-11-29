@@ -1,6 +1,7 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
+import { canSeeOpportunity, getActiveUser } from "./authHelpers";
 
 async function createAuditLog(
   ctx: any,
@@ -27,12 +28,16 @@ async function getCallerOrThrow(ctx: any) {
     .withIndex("by_clerkId", (q: any) => q.eq("clerkId", identity.tokenIdentifier))
     .unique();
   if (!caller) throw new Error("User not found");
+  if (!caller.isActive) throw new Error("Account not active");
   return caller;
 }
 
 export const listByOpportunity = query({
   args: { opportunityId: v.id("opportunities") },
   handler: async (ctx, args) => {
+    const caller = await getActiveUser(ctx);
+    if (!caller) return [];
+    if (!canSeeOpportunity(caller, await ctx.db.get(args.opportunityId))) return [];
     return await ctx.db
       .query("shifts")
       .withIndex("by_opportunityId", (q) => q.eq("opportunityId", args.opportunityId))
@@ -43,7 +48,11 @@ export const listByOpportunity = query({
 export const getById = query({
   args: { id: v.id("shifts") },
   handler: async (ctx, args) => {
-    return await ctx.db.get(args.id);
+    const caller = await getActiveUser(ctx);
+    if (!caller) return null;
+    const shift = await ctx.db.get(args.id);
+    if (!shift || !canSeeOpportunity(caller, await ctx.db.get(shift.opportunityId))) return null;
+    return shift;
   },
 });
 

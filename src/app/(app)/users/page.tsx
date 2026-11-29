@@ -15,8 +15,10 @@ type Role = "Admin" | "Coordinator" | "Volunteer";
 
 function UsersContent() {
   const users = useQuery(api.users.list);
+  const me = useQuery(api.users.getCurrentUser);
   const updateRole = useMutation(api.users.updateRole);
   const deactivate = useMutation(api.users.deactivate);
+  const activate = useMutation(api.users.activate);
 
   const handleRoleChange = async (id: Id<"users">, role: Role) => {
     await updateRole({ id, role });
@@ -63,6 +65,7 @@ function UsersContent() {
                     <TableCell className="text-muted-foreground">{user.email}</TableCell>
                     <TableCell>
                       <Select
+                        disabled={user._id === me?._id}
                         value={user.role}
                         onValueChange={(v) => handleRoleChange(user._id, v as Role)}
                       >
@@ -83,7 +86,11 @@ function UsersContent() {
                       {new Date(user._creationTime).toLocaleDateString()}
                     </TableCell>
                     <TableCell className="text-right">
-                      {user.isActive && (
+                      {user._id === me?._id ? null : !user.isActive ? (
+                        <Button size="sm" variant="outline" onClick={() => activate({ id: user._id })}>
+                          Activate
+                        </Button>
+                      ) : (
                         <Button
                           size="sm"
                           variant="outline"

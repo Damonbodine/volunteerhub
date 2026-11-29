@@ -1,6 +1,7 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
-import { Id } from "./_generated/dataModel";
+import { Doc, Id } from "./_generated/dataModel";
+import { canSeeOpportunity, getActiveUser } from "./authHelpers";
 
 async function createAuditLog(
   ctx: any,
@@ -27,6 +28,7 @@ async function getCallerOrThrow(ctx: any) {
     .withIndex("by_clerkId", (q: any) => q.eq("clerkId", identity.tokenIdentifier))
     .unique();
   if (!caller) throw new Error("User not found");
+  if (!caller.isActive) throw new Error("Account not active");
   return caller;
 }
 
@@ -51,32 +53,37 @@ export const list = query({
     ),
   },
   handler: async (ctx, args) => {
+    const caller = await getActiveUser(ctx);
+    if (!caller) return [];
+    let rows: Doc<"opportunities">[];
     if (args.status && args.category) {
-      return await ctx.db
+      rows = await ctx.db
         .query("opportunities")
         .withIndex("by_status_and_category", (q: any) =>
           q.eq("status", args.status).eq("category", args.category)
         )
         .take(50);
     } else if (args.status) {
-      return await ctx.db
+      rows = await ctx.db
         .query("opportunities")
         .withIndex("by_status", (q: any) => q.eq("status", args.status))
         .take(50);
     } else if (args.category) {
-      return await ctx.db
+      rows = await ctx.db
         .query("opportunities")
         .withIndex("by_category", (q: any) => q.eq("category", args.category))
         .take(50);
     } else {
-      return await ctx.db.query("opportunities").take(50);
+      rows = await ctx.db.query("opportunities").take(50);
     }
+    return rows.filter((o) => canSeeOpportunity(caller, o));
   },
 });
 
 export const listActive = query({
   args: {},
   handler: async (ctx) => {
+    if (!(await getActiveUser(ctx))) return [];
     return await ctx.db
       .query("opportunities")
       .withIndex("by_status", (q) => q.eq("status", "Active"))
@@ -87,13 +94,19 @@ export const listActive = query({
 export const getById = query({
   args: { id: v.id("opportunities") },
   handler: async (ctx, args) => {
-    return await ctx.db.get(args.id);
+    const caller = await getActiveUser(ctx);
+    if (!caller) return null;
+    const opportunity = await ctx.db.get(args.id);
+    return canSeeOpportunity(caller, opportunity) ? opportunity : null;
   },
 });
 
 export const listByCoordinator = query({
   args: { coordinatorId: v.id("users") },
   handler: async (ctx, args) => {
+    const caller = await getActiveUser(ctx);
+    if (!caller) return [];
+    if (caller.role !== "Admin" && caller._id !== args.coordinatorId) return [];
     return await ctx.db
       .query("opportunities")
       .withIndex("by_coordinatorId", (q) => q.eq("coordinatorId", args.coordinatorId))

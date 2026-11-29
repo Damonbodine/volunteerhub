@@ -8,6 +8,7 @@ async function getCallerOrThrow(ctx: any) {
     .withIndex("by_clerkId", (q: any) => q.eq("clerkId", identity.tokenIdentifier))
     .unique();
   if (!caller) throw new Error("User not found");
+  if (!caller.isActive) throw new Error("Account not active");
   return caller;
 }
 

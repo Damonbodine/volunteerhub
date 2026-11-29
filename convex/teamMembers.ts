@@ -1,6 +1,7 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
+import { canManageTeam, getActiveUser } from "./authHelpers";
 
 async function createAuditLog(
   ctx: any,
@@ -27,12 +28,16 @@ async function getCallerOrThrow(ctx: any) {
     .withIndex("by_clerkId", (q: any) => q.eq("clerkId", identity.tokenIdentifier))
     .unique();
   if (!caller) throw new Error("User not found");
+  if (!caller.isActive) throw new Error("Account not active");
   return caller;
 }
 
 export const listByTeam = query({
   args: { teamId: v.id("teams") },
   handler: async (ctx, args) => {
+    const caller = await getActiveUser(ctx);
+    if (!caller) return [];
+    if (!canManageTeam(caller, await ctx.db.get(args.teamId))) return [];
     return await ctx.db
       .query("teamMembers")
       .withIndex("by_teamId", (q) => q.eq("teamId", args.teamId))

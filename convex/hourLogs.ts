@@ -1,6 +1,7 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
+import { canManageOpportunity, getActiveUser, isStaff } from "./authHelpers";
 
 async function createAuditLog(
   ctx: any,
@@ -27,6 +28,7 @@ async function getCallerOrThrow(ctx: any) {
     .withIndex("by_clerkId", (q: any) => q.eq("clerkId", identity.tokenIdentifier))
     .unique();
   if (!caller) throw new Error("User not found");
+  if (!caller.isActive) throw new Error("Account not active");
   return caller;
 }
 
@@ -34,6 +36,10 @@ export const listByVolunteer = query({
   args: { volunteerId: v.optional(v.id("users")) },
   handler: async (ctx, args) => {
     if (args.volunteerId) {
+      // Another volunteer's hours are for staff only.
+      const caller = await getActiveUser(ctx);
+      if (!caller) return [];
+      if (args.volunteerId !== caller._id && !isStaff(caller)) return [];
       return await ctx.db
         .query("hourLogs")
         .withIndex("by_volunteerId", (q) => q.eq("volunteerId", args.volunteerId!))
@@ -45,7 +51,7 @@ export const listByVolunteer = query({
       .query("users")
       .withIndex("by_clerkId", (q) => q.eq("clerkId", identity.tokenIdentifier))
       .unique();
-    if (!user) return [];
+    if (!user || !user.isActive) return [];
     return await ctx.db
       .query("hourLogs")
       .withIndex("by_volunteerId", (q) => q.eq("volunteerId", user._id))
@@ -62,7 +68,7 @@ export const myHourLogs = query({
       .query("users")
       .withIndex("by_clerkId", (q) => q.eq("clerkId", identity.tokenIdentifier))
       .unique();
-    if (!user) return [];
+    if (!user || !user.isActive) return [];
     const logs = await ctx.db
       .query("hourLogs")
       .withIndex("by_volunteerId", (q) => q.eq("volunteerId", user._id))
@@ -83,6 +89,9 @@ export const myHourLogs = query({
 export const listPendingByOpportunity = query({
   args: { opportunityId: v.id("opportunities") },
   handler: async (ctx, args) => {
+    const caller = await getActiveUser(ctx);
+    if (!caller) return [];
+    if (!canManageOpportunity(caller, await ctx.db.get(args.opportunityId))) return [];
     return await ctx.db
       .query("hourLogs")
       .withIndex("by_opportunityId_and_status", (q) =>
@@ -153,19 +162,19 @@ export const create = mutation({
     const shift = await ctx.db.get(args.shiftId);
     if (!shift) throw new Error("Shift not found");
 
-    // Enforce: shift must be Completed, or volunteer's signup must be Completed
-    let isEligible = shift.status === "Completed";
-    if (!isEligible) {
-      const signUp = await ctx.db
-        .query("signUps")
-        .withIndex("by_shiftId_and_volunteerId", (q) =>
-          q.eq("shiftId", args.shiftId).eq("volunteerId", caller._id)
-        )
-        .unique();
-      if (signUp && signUp.status === "Completed") {
-        isEligible = true;
-      }
-    }
+    // Enforce: the caller signed up for this shift, and either their sign-up or
+    // the shift itself is Completed.
+    const callerSignUps = await ctx.db
+      .query("signUps")
+      .withIndex("by_shiftId_and_volunteerId", (q) =>
+        q.eq("shiftId", args.shiftId).eq("volunteerId", caller._id)
+      )
+      .take(10);
+    const isEligible = callerSignUps.some(
+      (s) =>
+        s.status === "Completed" ||
+        (shift.status === "Completed" && s.status === "Confirmed")
+    );
 
     if (!isEligible) {
       throw new Error("Shift must be completed before logging hours");

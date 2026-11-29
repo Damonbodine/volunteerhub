@@ -1,9 +1,25 @@
-import { action } from "./_generated/server";
-import { api } from "./_generated/api";
+import { action, ActionCtx } from "./_generated/server";
+import { api, internal } from "./_generated/api";
+import { Doc } from "./_generated/dataModel";
 import { v } from "convex/values";
 
 const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
-const MODEL = "nvidia/nemotron-3-super-120b-a12b:free";
+const DEFAULT_MODEL = "nvidia/nemotron-3-super-120b-a12b:free";
+
+type Role = Doc<"users">["role"];
+
+// Every AI action starts here: a signed-in, active user (optionally with one of
+// the given roles), checked before any data is read or the model is called.
+async function requireActiveCaller(ctx: ActionCtx, roles?: Role[]): Promise<Doc<"users">> {
+  const me: Doc<"users"> | null = await ctx.runQuery(api.users.getCurrentUser, {});
+  if (!me || !me.isActive) throw new Error("Unauthorized");
+  if (roles && !roles.includes(me.role)) throw new Error("Unauthorized");
+  return me;
+}
+
+function isStaffRole(role: Role) {
+  return role === "Admin" || role === "Coordinator";
+}
 
 async function askAI(prompt: string, systemPrompt?: string): Promise<string> {
   const apiKey = process.env.OPENROUTER_API_KEY;
@@ -21,7 +37,7 @@ async function askAI(prompt: string, systemPrompt?: string): Promise<string> {
       "Content-Type": "application/json",
       Authorization: `Bearer ${apiKey}`,
     },
-    body: JSON.stringify({ model: MODEL, messages }),
+    body: JSON.stringify({ model: process.env.OPENROUTER_MODEL ?? DEFAULT_MODEL, messages }),
   });
 
   if (!response.ok) {
@@ -36,7 +52,10 @@ async function askAI(prompt: string, systemPrompt?: string): Promise<string> {
 export const recommendShifts = action({
   args: { volunteerId: v.id("users") },
   handler: async (ctx, args) => {
-    const volunteer = await ctx.runQuery(api.users.getById, { id: args.volunteerId });
+    const me = await requireActiveCaller(ctx);
+    if (args.volunteerId !== me._id && !isStaffRole(me.role)) throw new Error("Unauthorized");
+
+    const volunteer = await ctx.runQuery(internal.users.getById, { id: args.volunteerId });
     if (!volunteer) throw new Error("Volunteer not found");
 
     const pastSignUps = await ctx.runQuery(api.signUps.listByVolunteer, { volunteerId: args.volunteerId });
@@ -91,6 +110,7 @@ export const generateImpactReport = action({
     endDate: v.number(),
   },
   handler: async (ctx, args) => {
+    await requireActiveCaller(ctx, ["Admin"]);
     const stats = await ctx.runQuery(api.dashboard.adminStats, {});
     const opportunities = await ctx.runQuery(api.opportunities.list, {});
 
@@ -121,7 +141,10 @@ export const generateThankYou = action({
     shiftId: v.id("shifts"),
   },
   handler: async (ctx, args) => {
-    const volunteer = await ctx.runQuery(api.users.getById, { id: args.volunteerId });
+    const me = await requireActiveCaller(ctx);
+    if (args.volunteerId !== me._id && !isStaffRole(me.role)) throw new Error("Unauthorized");
+
+    const volunteer = await ctx.runQuery(internal.users.getById, { id: args.volunteerId });
     if (!volunteer) throw new Error("Volunteer not found");
 
     const shift = await ctx.runQuery(api.shifts.getById, { id: args.shiftId });
@@ -149,6 +172,7 @@ Write a warm, personalized 2-3 sentence thank-you that references what they did 
 export const detectEngagementRisk = action({
   args: {},
   handler: async (ctx) => {
+    await requireActiveCaller(ctx, ["Admin"]);
     const users = await ctx.runQuery(api.users.list, {});
     const volunteers = users.filter((u) => u.role === "Volunteer" && u.isActive);
 
