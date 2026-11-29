@@ -7,11 +7,11 @@ import { api } from "../../../../convex/_generated/api";
 import {
   ArrowLeft,
   CalendarPlus,
-  CheckCircle2,
+  CircleCheck,
   Clock,
   Copy,
   Hourglass,
-  Loader2,
+  LoaderCircle,
   MapPin,
   ShieldCheck,
   Users,
@@ -163,7 +163,7 @@ export default function JoinOpportunityPage({ params }: { params: Promise<{ id: 
               confirmed ? "bg-success/15 text-success" : "bg-warning/15 text-warning"
             )}
           >
-            {confirmed ? <CheckCircle2 className="h-9 w-9" /> : <Hourglass className="h-8 w-8" />}
+            {confirmed ? <CircleCheck className="h-9 w-9" /> : <Hourglass className="h-8 w-8" />}
           </div>
           {result.result === "Duplicate" ? (
             <>
@@ -490,7 +490,7 @@ export default function JoinOpportunityPage({ params }: { params: Promise<{ id: 
                 disabled={submitting || !selected}
                 className="mt-5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary text-base font-semibold text-primary-foreground transition hover:bg-primary/90 disabled:opacity-60"
               >
-                {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+                {submitting && <LoaderCircle className="h-4 w-4 animate-spin" />}
                 {selected?.isFull ? "Join the waitlist" : "Sign me up"}
               </button>
               <p className="mt-3 text-center text-xs text-muted-foreground">

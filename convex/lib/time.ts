@@ -111,15 +111,17 @@ export function formatClock(value: string): string {
   return `${h12}:${String(t.m).padStart(2, "0")} ${suffix}`;
 }
 
-/** "Sat, Dec 5, 2026" for the shift's calendar day. */
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * "Sat, Dec 5, 2026" for the shift's calendar day. Built by hand rather than
+ * with Intl so the server (emails) and the browser always agree.
+ */
 export function formatShiftDay(date: number, style: "long" | "short" = "long"): string {
-  return new Date(date).toLocaleDateString("en-US", {
-    timeZone: "UTC",
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: style === "long" ? "numeric" : undefined,
-  });
+  const dt = new Date(date);
+  const base = `${WEEKDAYS[dt.getUTCDay()]}, ${MONTHS[dt.getUTCMonth()]} ${dt.getUTCDate()}`;
+  return style === "long" ? `${base}, ${dt.getUTCFullYear()}` : base;
 }
 
 /** "Sat, Dec 5, 2026 · 8:00 AM – 12:00 PM" */

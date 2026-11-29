@@ -27,6 +27,11 @@ import {
   UsersRound,
   Search,
   FileText,
+  Globe,
+  TabletSmartphone,
+  Inbox,
+  TrendingUp,
+  Building2,
 } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
@@ -45,13 +50,22 @@ export function AppSidebar() {
     { title: "Users", href: "/users", icon: Users },
     { title: "Teams", href: "/teams", icon: UsersRound },
     { title: "Review Hours", href: "/review-hours", icon: ClipboardCheck },
+    { title: "Hours & Value", href: "/reports/hours", icon: TrendingUp },
     { title: "Impact Report", href: "/admin/impact-report", icon: FileText },
+    { title: "Public Sign-up", href: "/public-signup", icon: Globe },
+    { title: "Check-in Kiosk", href: "/kiosk", icon: TabletSmartphone },
+    { title: "Outbox", href: "/outbox", icon: Inbox },
+    { title: "Organization", href: "/settings/organization", icon: Building2 },
   ];
 
   const coordinatorItems = [
     { title: "Coordinator Dashboard", href: "/coordinator-dashboard", icon: LayoutDashboard },
     { title: "Teams", href: "/teams", icon: UsersRound },
     { title: "Review Hours", href: "/review-hours", icon: ClipboardCheck },
+    { title: "Hours & Value", href: "/reports/hours", icon: TrendingUp },
+    { title: "Public Sign-up", href: "/public-signup", icon: Globe },
+    { title: "Check-in Kiosk", href: "/kiosk", icon: TabletSmartphone },
+    { title: "Outbox", href: "/outbox", icon: Inbox },
   ];
 
   const volunteerItems = [

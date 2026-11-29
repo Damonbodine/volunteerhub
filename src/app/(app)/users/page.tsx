@@ -61,11 +61,21 @@ function UsersContent() {
               <TableBody>
                 {users.map((user) => (
                   <TableRow key={user._id}>
-                    <TableCell className="font-medium">{user.name}</TableCell>
+                    <TableCell className="font-medium">
+                      {user.name}
+                      {user.isGuest && (
+                        <span
+                          className="ml-2 rounded-full bg-muted px-1.5 py-0.5 text-[10px] font-normal text-muted-foreground"
+                          title="Signed up on the public page or at the kiosk, no account yet"
+                        >
+                          guest
+                        </span>
+                      )}
+                    </TableCell>
                     <TableCell className="text-muted-foreground">{user.email}</TableCell>
                     <TableCell>
                       <Select
-                        disabled={user._id === me?._id}
+                        disabled={user._id === me?._id || !!user.isGuest}
                         value={user.role}
                         onValueChange={(v) => handleRoleChange(user._id, v as Role)}
                       >

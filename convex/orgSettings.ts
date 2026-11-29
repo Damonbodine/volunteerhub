@@ -86,6 +86,13 @@ export async function archiveWaiver(ctx: MutationCtx, waiver: { version: string;
 }
 
 function isValidTimeZone(tz: string): boolean {
+  if (!/^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+){0,2}$/.test(tz)) return false;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: "UTC" }).format(new Date());
+  } catch {
+    // No time zone support in this runtime: the shape check above will do.
+    return true;
+  }
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: tz }).format(new Date());
     return true;

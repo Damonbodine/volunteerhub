@@ -4,7 +4,7 @@ import { use, useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "../../../../convex/_generated/api";
-import { CalendarPlus, CheckCircle2, Clock, Hourglass, Loader2, MapPin, XCircle } from "lucide-react";
+import { CalendarPlus, CircleCheck, Clock, Hourglass, LoaderCircle, MapPin, CircleX } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { readError } from "@/lib/convex-error";
@@ -119,11 +119,11 @@ export default function ManageSignUpPage({ params }: { params: Promise<{ token: 
             )}
           >
             {tone === "success" ? (
-              <CheckCircle2 className="h-7 w-7" />
+              <CircleCheck className="h-7 w-7" />
             ) : tone === "warning" ? (
               <Hourglass className="h-6 w-6" />
             ) : (
-              <XCircle className="h-6 w-6" />
+              <CircleX className="h-6 w-6" />
             )}
           </div>
           <div className="min-w-0">
@@ -222,7 +222,7 @@ export default function ManageSignUpPage({ params }: { params: Promise<{ token: 
                       disabled={busy}
                       className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-destructive text-sm font-semibold text-destructive-foreground hover:bg-destructive/90 disabled:opacity-60"
                     >
-                      {busy && <Loader2 className="h-4 w-4 animate-spin" />}
+                      {busy && <LoaderCircle className="h-4 w-4 animate-spin" />}
                       Yes, cancel
                     </button>
                   </div>

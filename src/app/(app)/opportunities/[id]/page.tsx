@@ -2,18 +2,20 @@
 export const dynamic = 'force-dynamic';
 import { useQuery, useMutation } from "convex/react";
 import { api } from "../../../../../convex/_generated/api";
-import { use } from "react";
+import { Fragment, use, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { StatusBadge } from "@/components/status-badge";
 import { Skeleton } from "@/components/ui/skeleton";
-import { MapPin, Calendar, Users, Edit, Plus, Clock } from "lucide-react";
+import { MapPin, Calendar, Users, Edit, Plus, Clock, Globe } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { Id } from "../../../../../convex/_generated/dataModel";
 import { withPreservedDemoQuery } from "@/lib/demo";
+import { ShiftRoster } from "@/components/shift-roster";
+import { formatShiftDay, formatClock } from "@/lib/shift-time";
 
 export default function OpportunityDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -26,8 +28,20 @@ export default function OpportunityDetailPage({ params }: { params: Promise<{ id
   const signUp = useMutation(api.signUps.create);
   const cancelOpportunity = useMutation(api.opportunities.cancel);
 
+  const [signUpMessage, setSignUpMessage] = useState<string | null>(null);
+
   const handleSignUp = async (shiftId: Id<"shifts">) => {
-    await signUp({ shiftId });
+    setSignUpMessage(null);
+    try {
+      const res = await signUp({ shiftId });
+      setSignUpMessage(
+        res.status === "Confirmed"
+          ? "You're signed up! A confirmation is on its way to your email."
+          : `You're #${res.waitlistPosition ?? "?"} on the waitlist. We'll email you if a spot opens.`
+      );
+    } catch (err) {
+      setSignUpMessage(err instanceof Error && /Already signed up/.test(err.message) ? "You're already signed up for that shift." : "Couldn't sign you up. Please try again.");
+    }
   };
 
   const handleCancel = async () => {
@@ -72,6 +86,12 @@ export default function OpportunityDetailPage({ params }: { params: Promise<{ id
               <Plus className="h-4 w-4 mr-2" />
               Add Shift
             </Link>
+            {(opportunity.status === "Active" || opportunity.status === "Full") && !opportunity.hidePublic && (
+              <a href={`/join/${id}`} target="_blank" rel="noopener" className={cn(buttonVariants({ variant: "outline", size: "sm" }))}>
+                <Globe className="h-4 w-4 mr-2" />
+                Public page
+              </a>
+            )}
             {opportunity.status !== "Cancelled" && (
               <Button
                 variant="outline"
@@ -130,6 +150,7 @@ export default function OpportunityDetailPage({ params }: { params: Promise<{ id
       <Card>
         <CardHeader>
           <CardTitle>Shifts</CardTitle>
+          {signUpMessage && <p className="text-sm text-muted-foreground">{signUpMessage}</p>}
         </CardHeader>
         <CardContent>
           {shifts === undefined ? (
@@ -149,12 +170,13 @@ export default function OpportunityDetailPage({ params }: { params: Promise<{ id
               </TableHeader>
               <TableBody>
                 {shifts.map((shift) => (
-                  <TableRow key={shift._id}>
-                    <TableCell>{new Date(shift.date).toLocaleDateString()}</TableCell>
+                  <Fragment key={shift._id}>
+                  <TableRow>
+                    <TableCell>{formatShiftDay(shift.date)}</TableCell>
                     <TableCell>
                       <span className="flex items-center gap-1 text-sm">
                         <Clock className="h-3.5 w-3.5 text-muted-foreground" />
-                        {shift.startTime} – {shift.endTime}
+                        {formatClock(shift.startTime)} – {formatClock(shift.endTime)}
                       </span>
                     </TableCell>
                     <TableCell>{shift.spotsFilled}/{shift.spotsAvailable}</TableCell>
@@ -163,18 +185,27 @@ export default function OpportunityDetailPage({ params }: { params: Promise<{ id
                     </TableCell>
                     {user?.role === "Volunteer" && (
                       <TableCell className="text-right">
-                        {shift.status === "Open" && shift.spotsFilled < shift.spotsAvailable && (
+                        {(shift.status === "Open" || shift.status === "Full") && (
                           <Button
                             size="sm"
-                            className="bg-primary hover:bg-primary/90"
+                            variant={shift.spotsFilled < shift.spotsAvailable ? "default" : "outline"}
+                            className={shift.spotsFilled < shift.spotsAvailable ? "bg-primary hover:bg-primary/90" : undefined}
                             onClick={() => handleSignUp(shift._id)}
                           >
-                            Sign Up
+                            {shift.spotsFilled < shift.spotsAvailable ? "Sign Up" : "Join Waitlist"}
                           </Button>
                         )}
                       </TableCell>
                     )}
                   </TableRow>
+                  {isAdminOrCoordinator && (
+                    <TableRow className="hover:bg-transparent">
+                      <TableCell colSpan={4} className="pt-0 pb-3 whitespace-normal">
+                        <ShiftRoster shiftId={shift._id} />
+                      </TableCell>
+                    </TableRow>
+                  )}
+                  </Fragment>
                 ))}
               </TableBody>
             </Table>
