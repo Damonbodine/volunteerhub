@@ -2,6 +2,7 @@
 import { useAction } from "convex/react";
 import { api } from "../../convex/_generated/api";
 import { useState } from "react";
+import Link from "next/link";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -45,6 +46,13 @@ export function ImpactReportGenerator() {
         <h1 className="text-2xl font-bold text-foreground">Impact Report Generator</h1>
         <p className="text-muted-foreground mt-1">
           Generate a narrative impact report from your volunteer data for annual reports or donor communications.
+        </p>
+        <p className="text-sm text-muted-foreground mt-2">
+          Need the numbers? See{" "}
+          <Link href="/reports/hours" className="text-primary hover:underline">
+            Hours &amp; Value
+          </Link>{" "}
+          for totals, dollar value and CSV exports.
         </p>
       </div>
 

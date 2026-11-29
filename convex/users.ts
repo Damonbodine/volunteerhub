@@ -53,6 +53,32 @@ export const createOrGet = mutation({
       return existing._id;
     }
 
+    // Someone who signed up on the public page before making an account: link
+    // their guest record (and its shifts and hours) to this sign-in. Only when
+    // Clerk says the email is verified, so nobody can claim another person's
+    // history by typing their address.
+    const email = identity.email?.trim().toLowerCase();
+    if (email && identity.emailVerified === true) {
+      const guests = (
+        await ctx.db
+          .query("users")
+          .withIndex("by_email", (q) => q.eq("email", email))
+          .take(5)
+      ).filter((u) => u.isGuest && u.role === "Volunteer");
+      if (guests.length === 1) {
+        const guest = guests[0];
+        await ctx.db.patch(guest._id, {
+          clerkId: identity.tokenIdentifier,
+          isGuest: false,
+          name: identity.name ?? guest.name,
+          lastLoginAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+        await createAuditLog(ctx, guest._id, "Update", "users", guest._id, "Guest volunteer linked to new account");
+        return guest._id;
+      }
+    }
+
     const userId = await ctx.db.insert("users", {
       clerkId: identity.tokenIdentifier,
       name: identity.name ?? identity.givenName ?? identity.email ?? "New volunteer",
@@ -72,7 +98,7 @@ export const list = query({
   args: {},
   handler: async (ctx) => {
     await requireRole(ctx, ["Admin"]);
-    return await ctx.db.query("users").take(100);
+    return await ctx.db.query("users").take(500);
   },
 });
 
@@ -121,6 +147,12 @@ export const updateRole = mutation({
   handler: async (ctx, args) => {
     const caller = await requireRole(ctx, ["Admin"]);
     if (args.id === caller._id) throw new Error("You can't change your own role");
+    const target = await ctx.db.get(args.id);
+    if (!target) throw new Error("User not found");
+    // Staff roles need a real sign-in; a guest record has none yet.
+    if (target.isGuest && args.role !== "Volunteer") {
+      throw new Error("Guest volunteers need to create an account before they can be staff");
+    }
 
     await ctx.db.patch(args.id, { role: args.role, updatedAt: Date.now() });
     await createAuditLog(ctx, caller._id, "Update", "users", args.id, `Role changed to ${args.role}`);
@@ -166,7 +198,7 @@ export const activateAdmin = internalMutation({
   args: { email: v.string() },
   handler: async (ctx, args) => {
     const matches = (await ctx.db.query("users").take(1000)).filter(
-      (u) => u.email.toLowerCase() === args.email.toLowerCase()
+      (u) => !u.isGuest && u.email.toLowerCase() === args.email.toLowerCase()
     );
     if (matches.length !== 1) {
       throw new Error(`Expected one user with that email, found ${matches.length}`);

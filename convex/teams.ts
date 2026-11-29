@@ -137,10 +137,15 @@ export const addMember = mutation({
       throw new Error("Unauthorized");
     }
 
-    const volunteer = await ctx.db
-      .query("users")
-      .withIndex("by_email", (q) => q.eq("email", args.volunteerEmail))
-      .unique();
+    const email = args.volunteerEmail.trim();
+    const matches = [
+      ...(await ctx.db.query("users").withIndex("by_email", (q) => q.eq("email", email)).take(5)),
+      ...(email !== email.toLowerCase()
+        ? await ctx.db.query("users").withIndex("by_email", (q) => q.eq("email", email.toLowerCase())).take(5)
+        : []),
+    ];
+    // Prefer a real account over a guest record with the same email.
+    const volunteer = matches.find((u) => !u.isGuest) ?? matches[0];
     if (!volunteer) throw new Error("Volunteer not found with that email");
 
     const existing = await ctx.db

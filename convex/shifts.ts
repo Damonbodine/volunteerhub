@@ -2,6 +2,7 @@ import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
 import { canSeeOpportunity, getActiveUser } from "./authHelpers";
+import { fillFromWaitlist } from "./lib/signups";
 
 async function createAuditLog(
   ctx: any,
@@ -127,7 +128,20 @@ export const update = mutation({
     }
 
     const { id, ...fields } = args;
+    if (fields.spotsAvailable !== undefined && (!Number.isInteger(fields.spotsAvailable) || fields.spotsAvailable < 1)) {
+      throw new Error("Spots must be a whole number of at least 1");
+    }
     await ctx.db.patch(id, fields);
+
+    // More room (or a shift re-opened)? Pull people in from the waitlist.
+    const updated = await ctx.db.get(id);
+    if (updated && (updated.status === "Open" || updated.status === "Full")) {
+      if (updated.spotsFilled < updated.spotsAvailable) {
+        await fillFromWaitlist(ctx, id);
+      } else if (updated.status !== "Full") {
+        await ctx.db.patch(id, { status: "Full" });
+      }
+    }
     await createAuditLog(ctx, caller._id, "Update", "shifts", id, "Shift updated");
   },
 });

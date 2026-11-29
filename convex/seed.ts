@@ -1,4 +1,6 @@
 import { internalMutation } from "./_generated/server";
+import { generateToken } from "./lib/signups";
+import { DEFAULT_WAIVER_TEXT, DEFAULT_WAIVER_VERSION } from "./orgSettings";
 
 export const run = internalMutation({
   args: {},
@@ -102,6 +104,34 @@ export const run = internalMutation({
       updatedAt: now,
     });
 
+    // Signed up on the public page, no account.
+    const guest1Id = await ctx.db.insert("users", {
+      clerkId: "guest:seed_guest_1",
+      name: "Priya Guest",
+      email: "priya@example.org",
+      phone: "512-555-0142",
+      role: "Volunteer",
+      isActive: true,
+      isGuest: true,
+      updatedAt: now,
+    });
+
+    const guest2Id = await ctx.db.insert("users", {
+      clerkId: "guest:seed_guest_2",
+      name: "Marcus Guest",
+      email: "marcus@example.org",
+      role: "Volunteer",
+      isActive: true,
+      isGuest: true,
+      updatedAt: now,
+    });
+
+    await ctx.db.insert("waiverVersions", {
+      version: DEFAULT_WAIVER_VERSION,
+      text: DEFAULT_WAIVER_TEXT,
+      createdAt: now,
+    });
+
     // ── Opportunities ────────────────────────────────────────────────────────
 
     const opp1Id = await ctx.db.insert("opportunities", {
@@ -113,7 +143,7 @@ export const run = internalMutation({
       startDate: now + 7 * DAY,
       endDate: now + 7 * DAY + 4 * 3_600_000,
       spotsTotal: 20,
-      spotsFilled: 3,
+      spotsFilled: 4,
       skillsNeeded: ["Gardening", "Physical Labor"],
       status: "Active",
       coordinatorId: coord1Id,
@@ -179,7 +209,7 @@ export const run = internalMutation({
       startTime: "08:00",
       endTime: "12:00",
       spotsAvailable: 10,
-      spotsFilled: 2,
+      spotsFilled: 3,
       notes: "Bring gloves and sunscreen.",
       status: "Open",
     });
@@ -210,9 +240,10 @@ export const run = internalMutation({
       date: now + 8 * DAY,
       startTime: "07:00",
       endTime: "11:00",
-      spotsAvailable: 5,
+      // Full with a waitlist, to show the public waitlist flow.
+      spotsAvailable: 2,
       spotsFilled: 2,
-      status: "Open",
+      status: "Full",
     });
 
     const shift5Id = await ctx.db.insert("shifts", {
@@ -255,7 +286,51 @@ export const run = internalMutation({
       status: "Open",
     });
 
+    // Today, for trying the kiosk.
+    const shiftTodayId = await ctx.db.insert("shifts", {
+      opportunityId: opp2Id,
+      date: now,
+      startTime: "09:00",
+      endTime: "13:00",
+      spotsAvailable: 4,
+      spotsFilled: 3,
+      status: "Open",
+    });
+
     // ── SignUps ───────────────────────────────────────────────────────────────
+
+    await ctx.db.insert("signUps", {
+      shiftId: shift1Id,
+      volunteerId: guest1Id,
+      status: "Confirmed",
+      signedUpAt: now - DAY,
+      source: "Public",
+      manageToken: generateToken(),
+      waiverVersion: DEFAULT_WAIVER_VERSION,
+      waiverAcceptedAt: now - DAY,
+    });
+
+    await ctx.db.insert("signUps", {
+      shiftId: shift4Id,
+      volunteerId: guest2Id,
+      status: "Waitlisted",
+      signedUpAt: now - DAY / 2,
+      source: "Public",
+      manageToken: generateToken(),
+      waiverVersion: DEFAULT_WAIVER_VERSION,
+      waiverAcceptedAt: now - DAY / 2,
+    });
+
+    for (const volunteerId of [vol1Id, vol4Id, guest1Id]) {
+      await ctx.db.insert("signUps", {
+        shiftId: shiftTodayId,
+        volunteerId,
+        status: "Confirmed",
+        signedUpAt: now - 2 * DAY,
+        source: volunteerId === guest1Id ? "Public" : "App",
+        manageToken: volunteerId === guest1Id ? generateToken() : undefined,
+      });
+    }
 
     await ctx.db.insert("signUps", {
       shiftId: shift1Id,
