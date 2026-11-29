@@ -15,6 +15,11 @@ export default defineSchema({
     isActive: v.boolean(),
     lastLoginAt: v.optional(v.number()),
     updatedAt: v.number(),
+    // A volunteer who signed up on the public page or at the kiosk without an
+    // account. Their clerkId is a random "guest:" placeholder that can never match
+    // a Clerk token, so a guest record can't be signed in to. If they later create
+    // an account with the same verified email, users:createOrGet links it.
+    isGuest: v.optional(v.boolean()),
   })
     .index("by_clerkId", ["clerkId"])
     .index("by_email", ["email"])
@@ -48,6 +53,8 @@ export default defineSchema({
     imageUrl: v.optional(v.string()),
     isRecurring: v.boolean(),
     updatedAt: v.number(),
+    // Active opportunities are listed on the public sign-up page unless hidden.
+    hidePublic: v.optional(v.boolean()),
   })
     .index("by_status", ["status"])
     .index("by_coordinatorId", ["coordinatorId"])
@@ -88,12 +95,27 @@ export default defineSchema({
     signedUpAt: v.number(),
     cancelledAt: v.optional(v.number()),
     notes: v.optional(v.string()),
+    // Where the sign-up came from. Missing means the signed-in app (older rows).
+    source: v.optional(
+      v.union(v.literal("App"), v.literal("Public"), v.literal("Kiosk"), v.literal("Staff"))
+    ),
+    // Unguessable secret (256 bits, hex) for the volunteer's manage/cancel link.
+    manageToken: v.optional(v.string()),
+    waiverVersion: v.optional(v.string()),
+    waiverAcceptedAt: v.optional(v.number()),
+    promotedAt: v.optional(v.number()),
+    reminder48hSentAt: v.optional(v.number()),
+    reminder2hSentAt: v.optional(v.number()),
+    checkedInAt: v.optional(v.number()),
+    checkedOutAt: v.optional(v.number()),
+    checkedInById: v.optional(v.id("users")),
   })
     .index("by_shiftId", ["shiftId"])
     .index("by_volunteerId", ["volunteerId"])
     .index("by_shiftId_and_volunteerId", ["shiftId", "volunteerId"])
     .index("by_shiftId_and_status", ["shiftId", "status"])
-    .index("by_volunteerId_and_status", ["volunteerId", "status"]),
+    .index("by_volunteerId_and_status", ["volunteerId", "status"])
+    .index("by_manageToken", ["manageToken"]),
 
   hourLogs: defineTable({
     volunteerId: v.id("users"),
@@ -110,6 +132,8 @@ export default defineSchema({
     approvedAt: v.optional(v.number()),
     rejectedReason: v.optional(v.string()),
     submittedAt: v.number(),
+    // Missing means the volunteer logged it themselves (older rows).
+    source: v.optional(v.union(v.literal("Self"), v.literal("Kiosk"))),
   })
     .index("by_volunteerId", ["volunteerId"])
     .index("by_shiftId", ["shiftId"])
@@ -173,4 +197,69 @@ export default defineSchema({
   })
     .index("by_userId", ["userId"])
     .index("by_entityType_and_entityId", ["entityType", "entityId"]),
+
+  // One row per organization (this app is single-tenant). Missing fields fall
+  // back to the defaults in convex/orgSettings.ts.
+  orgSettings: defineTable({
+    orgName: v.optional(v.string()),
+    publicTagline: v.optional(v.string()),
+    publicSignupsEnabled: v.optional(v.boolean()),
+    timeZone: v.optional(v.string()),
+    hourlyValue: v.optional(v.number()),
+    hourlyValueSource: v.optional(v.string()),
+    kioskAutoApprove: v.optional(v.boolean()),
+    replyToEmail: v.optional(v.string()),
+    currentWaiverVersion: v.optional(v.string()),
+    updatedAt: v.number(),
+  }),
+
+  // Every waiver text ever shown, so a sign-up's waiverVersion always points at
+  // the exact words the volunteer accepted.
+  waiverVersions: defineTable({
+    version: v.string(),
+    text: v.string(),
+    createdAt: v.number(),
+    createdById: v.optional(v.id("users")),
+  }).index("by_version", ["version"]),
+
+  // Every email the app sends or would send. "logged" means no email provider
+  // is configured, so the message was recorded here instead of sent.
+  outbox: defineTable({
+    kind: v.union(
+      v.literal("SignUpConfirmation"),
+      v.literal("WaitlistJoined"),
+      v.literal("WaitlistPromotion"),
+      v.literal("Reminder48h"),
+      v.literal("Reminder2h"),
+      v.literal("Cancellation"),
+      v.literal("ShiftCancelled")
+    ),
+    to: v.string(),
+    subject: v.string(),
+    html: v.string(),
+    text: v.string(),
+    icsContent: v.optional(v.string()),
+    status: v.union(
+      v.literal("queued"),
+      v.literal("sending"),
+      v.literal("sent"),
+      v.literal("logged"),
+      v.literal("failed")
+    ),
+    attempts: v.number(),
+    providerId: v.optional(v.string()),
+    error: v.optional(v.string()),
+    signUpId: v.optional(v.id("signUps")),
+    opportunityId: v.optional(v.id("opportunities")),
+    sentAt: v.optional(v.number()),
+  })
+    .index("by_status", ["status"])
+    .index("by_opportunityId", ["opportunityId"]),
+
+  // Fixed-window counters for abuse limits on the public sign-up form.
+  rateLimits: defineTable({
+    key: v.string(),
+    windowStart: v.number(),
+    count: v.number(),
+  }).index("by_key", ["key"]),
 });

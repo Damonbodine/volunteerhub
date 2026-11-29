@@ -1,7 +1,8 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { Doc, Id } from "./_generated/dataModel";
-import { canSeeOpportunity, getActiveUser } from "./authHelpers";
+import { canManageOpportunity, canSeeOpportunity, getActiveUser } from "./authHelpers";
+import { queueShiftEmail } from "./lib/email";
 
 async function createAuditLog(
   ctx: any,
@@ -241,6 +242,7 @@ export const cancel = mutation({
           link: `/opportunities/${args.id}`,
           isRead: false,
         });
+        await queueShiftEmail(ctx, signUp._id, "ShiftCancelled");
       }
 
       // Also cancel waitlisted signups
@@ -265,6 +267,7 @@ export const cancel = mutation({
           link: `/opportunities/${args.id}`,
           isRead: false,
         });
+        await queueShiftEmail(ctx, signUp._id, "ShiftCancelled");
       }
     }
 
@@ -275,6 +278,26 @@ export const cancel = mutation({
       "opportunities",
       args.id,
       "Opportunity cancelled with cascading cancellation"
+    );
+  },
+});
+
+// Show or hide an opportunity on the public sign-up page.
+export const setPublicListing = mutation({
+  args: { id: v.id("opportunities"), listed: v.boolean() },
+  handler: async (ctx, args) => {
+    const caller = await getActiveUser(ctx);
+    if (!caller) throw new Error("Unauthorized");
+    const opportunity = await ctx.db.get(args.id);
+    if (!canManageOpportunity(caller, opportunity)) throw new Error("Unauthorized");
+    await ctx.db.patch(args.id, { hidePublic: !args.listed, updatedAt: Date.now() });
+    await createAuditLog(
+      ctx,
+      caller._id,
+      "Update",
+      "opportunities",
+      args.id,
+      args.listed ? "Listed on public page" : "Hidden from public page"
     );
   },
 });
