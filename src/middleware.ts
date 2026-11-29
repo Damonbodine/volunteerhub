@@ -3,6 +3,10 @@ import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 const isPublicRoute = createRouteMatcher([
   "/sign-in(.*)",
   "/sign-up(.*)",
+  // Public volunteer sign-up (and its embeddable version) and the private
+  // manage/cancel link volunteers get by email. No account needed.
+  "/join(.*)",
+  "/manage(.*)",
 ]);
 
 export default clerkMiddleware(async (auth, request) => {
