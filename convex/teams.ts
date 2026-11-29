@@ -1,6 +1,7 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
+import { canManageTeam, getActiveUser } from "./authHelpers";
 
 async function createAuditLog(
   ctx: any,
@@ -27,6 +28,7 @@ async function getCallerOrThrow(ctx: any) {
     .withIndex("by_clerkId", (q: any) => q.eq("clerkId", identity.tokenIdentifier))
     .unique();
   if (!caller) throw new Error("User not found");
+  if (!caller.isActive) throw new Error("Account not active");
   return caller;
 }
 
@@ -69,7 +71,10 @@ export const list = query({
 export const getById = query({
   args: { id: v.id("teams") },
   handler: async (ctx, args) => {
-    return await ctx.db.get(args.id);
+    const caller = await getActiveUser(ctx);
+    if (!caller) return null;
+    const team = await ctx.db.get(args.id);
+    return canManageTeam(caller, team) ? team : null;
   },
 });
 
@@ -100,6 +105,9 @@ export const create = mutation({
 export const getMembers = query({
   args: { teamId: v.id("teams") },
   handler: async (ctx, args) => {
+    const caller = await getActiveUser(ctx);
+    if (!caller) return [];
+    if (!canManageTeam(caller, await ctx.db.get(args.teamId))) return [];
     const memberships = await ctx.db
       .query("teamMembers")
       .withIndex("by_teamId", (q) => q.eq("teamId", args.teamId))
@@ -125,7 +133,7 @@ export const addMember = mutation({
   },
   handler: async (ctx, args) => {
     const caller = await getCallerOrThrow(ctx);
-    if (caller.role !== "Admin" && caller.role !== "Coordinator") {
+    if (!canManageTeam(caller, await ctx.db.get(args.teamId))) {
       throw new Error("Unauthorized");
     }
 
@@ -161,7 +169,7 @@ export const removeMember = mutation({
   },
   handler: async (ctx, args) => {
     const caller = await getCallerOrThrow(ctx);
-    if (caller.role !== "Admin" && caller.role !== "Coordinator") {
+    if (!canManageTeam(caller, await ctx.db.get(args.teamId))) {
       throw new Error("Unauthorized");
     }
 

@@ -10,11 +10,11 @@
 
 import type * as ai from "../ai.js";
 import type * as auditLogs from "../auditLogs.js";
+import type * as authHelpers from "../authHelpers.js";
 import type * as dashboard from "../dashboard.js";
 import type * as hourLogs from "../hourLogs.js";
 import type * as notifications from "../notifications.js";
 import type * as opportunities from "../opportunities.js";
-import type * as qaHelper from "../qaHelper.js";
 import type * as seed from "../seed.js";
 import type * as shifts from "../shifts.js";
 import type * as signUps from "../signUps.js";
@@ -31,11 +31,11 @@ import type {
 declare const fullApi: ApiFromModules<{
   ai: typeof ai;
   auditLogs: typeof auditLogs;
+  authHelpers: typeof authHelpers;
   dashboard: typeof dashboard;
   hourLogs: typeof hourLogs;
   notifications: typeof notifications;
   opportunities: typeof opportunities;
-  qaHelper: typeof qaHelper;
   seed: typeof seed;
   shifts: typeof shifts;
   signUps: typeof signUps;

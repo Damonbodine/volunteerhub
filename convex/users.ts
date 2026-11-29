@@ -1,6 +1,7 @@
-import { mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
+import { requireActiveUser, requireRole } from "./authHelpers";
 
 async function createAuditLog(
   ctx: any,
@@ -19,16 +20,7 @@ async function createAuditLog(
   });
 }
 
-export const getByClerkId = query({
-  args: { clerkId: v.string() },
-  handler: async (ctx, args) => {
-    return await ctx.db
-      .query("users")
-      .withIndex("by_clerkId", (q) => q.eq("clerkId", args.clerkId))
-      .unique();
-  },
-});
-
+// The caller's own record (active or not), so the UI can show "Waiting for access".
 export const getCurrentUser = query({
   args: {},
   handler: async (ctx) => {
@@ -41,6 +33,10 @@ export const getCurrentUser = query({
   },
 });
 
+// Creates the signed-in person's own record on first sign-in. Identity comes from
+// the verified Clerk session, never from the browser. Self sign-up is the product
+// here: new accounts are active Volunteers, who only see published opportunities
+// and their own shifts, hours and notifications. Staff roles are granted by an Admin.
 export const createOrGet = mutation({
   args: {},
   handler: async (ctx) => {
@@ -59,7 +55,7 @@ export const createOrGet = mutation({
 
     const userId = await ctx.db.insert("users", {
       clerkId: identity.tokenIdentifier,
-      name: identity.name ?? "Unknown",
+      name: identity.name ?? identity.givenName ?? identity.email ?? "New volunteer",
       email: identity.email ?? "",
       role: "Volunteer",
       isActive: true,
@@ -75,26 +71,20 @@ export const createOrGet = mutation({
 export const list = query({
   args: {},
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("Unauthenticated");
-
-    const caller = await ctx.db
-      .query("users")
-      .withIndex("by_clerkId", (q) => q.eq("clerkId", identity.tokenIdentifier))
-      .unique();
-    if (!caller || caller.role !== "Admin") throw new Error("Unauthorized");
-
+    await requireRole(ctx, ["Admin"]);
     return await ctx.db.query("users").take(100);
   },
 });
 
-export const getById = query({
+// Server-side lookup for AI actions; not callable from the browser.
+export const getById = internalQuery({
   args: { id: v.id("users") },
   handler: async (ctx, args) => {
     return await ctx.db.get(args.id);
   },
 });
 
+// Profile edits: you can edit yourself; an Admin can edit anyone.
 export const update = mutation({
   args: {
     id: v.id("users"),
@@ -105,14 +95,10 @@ export const update = mutation({
     availabilityNotes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("Unauthenticated");
-
-    const caller = await ctx.db
-      .query("users")
-      .withIndex("by_clerkId", (q) => q.eq("clerkId", identity.tokenIdentifier))
-      .unique();
-    if (!caller) throw new Error("User not found");
+    const caller = await requireActiveUser(ctx);
+    if (args.id !== caller._id && caller.role !== "Admin") {
+      throw new Error("Unauthorized");
+    }
 
     const { id, ...fields } = args;
     const patch: Record<string, any> = { updatedAt: Date.now() };
@@ -133,14 +119,8 @@ export const updateRole = mutation({
     role: v.union(v.literal("Admin"), v.literal("Coordinator"), v.literal("Volunteer")),
   },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("Unauthenticated");
-
-    const caller = await ctx.db
-      .query("users")
-      .withIndex("by_clerkId", (q) => q.eq("clerkId", identity.tokenIdentifier))
-      .unique();
-    if (!caller || caller.role !== "Admin") throw new Error("Unauthorized");
+    const caller = await requireRole(ctx, ["Admin"]);
+    if (args.id === caller._id) throw new Error("You can't change your own role");
 
     await ctx.db.patch(args.id, { role: args.role, updatedAt: Date.now() });
     await createAuditLog(ctx, caller._id, "Update", "users", args.id, `Role changed to ${args.role}`);
@@ -150,8 +130,7 @@ export const updateRole = mutation({
 export const listCoordinators = query({
   args: {},
   handler: async (ctx) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("Unauthenticated");
+    await requireRole(ctx, ["Admin", "Coordinator"]);
     return await ctx.db
       .query("users")
       .withIndex("by_role", (q) => q.eq("role", "Coordinator"))
@@ -162,16 +141,37 @@ export const listCoordinators = query({
 export const deactivate = mutation({
   args: { id: v.id("users") },
   handler: async (ctx, args) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) throw new Error("Unauthenticated");
-
-    const caller = await ctx.db
-      .query("users")
-      .withIndex("by_clerkId", (q) => q.eq("clerkId", identity.tokenIdentifier))
-      .unique();
-    if (!caller || caller.role !== "Admin") throw new Error("Unauthorized");
+    const caller = await requireRole(ctx, ["Admin"]);
+    if (args.id === caller._id) throw new Error("You can't deactivate yourself");
 
     await ctx.db.patch(args.id, { isActive: false, updatedAt: Date.now() });
     await createAuditLog(ctx, caller._id, "StatusChange", "users", args.id, "User deactivated");
+  },
+});
+
+export const activate = mutation({
+  args: { id: v.id("users") },
+  handler: async (ctx, args) => {
+    const caller = await requireRole(ctx, ["Admin"]);
+
+    await ctx.db.patch(args.id, { isActive: true, updatedAt: Date.now() });
+    await createAuditLog(ctx, caller._id, "StatusChange", "users", args.id, "User activated");
+  },
+});
+
+// Bootstrap the first Admin in a fresh deployment. Not callable from the browser;
+// run it from the Convex CLI after that person has signed in once:
+//   npx convex run users:activateAdmin '{"email":"you@yourorg.org"}' --prod
+export const activateAdmin = internalMutation({
+  args: { email: v.string() },
+  handler: async (ctx, args) => {
+    const matches = (await ctx.db.query("users").take(1000)).filter(
+      (u) => u.email.toLowerCase() === args.email.toLowerCase()
+    );
+    if (matches.length !== 1) {
+      throw new Error(`Expected one user with that email, found ${matches.length}`);
+    }
+    await ctx.db.patch(matches[0]._id, { role: "Admin", isActive: true, updatedAt: Date.now() });
+    return matches[0]._id;
   },
 });

@@ -1,6 +1,7 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { Id } from "./_generated/dataModel";
+import { canManageOpportunity, getActiveUser, isStaff } from "./authHelpers";
 
 async function createAuditLog(
   ctx: any,
@@ -27,12 +28,18 @@ async function getCallerOrThrow(ctx: any) {
     .withIndex("by_clerkId", (q: any) => q.eq("clerkId", identity.tokenIdentifier))
     .unique();
   if (!caller) throw new Error("User not found");
+  if (!caller.isActive) throw new Error("Account not active");
   return caller;
 }
 
 export const listByShift = query({
   args: { shiftId: v.id("shifts") },
   handler: async (ctx, args) => {
+    // Who signed up for a shift is for the Admin or that opportunity's coordinator.
+    const caller = await getActiveUser(ctx);
+    if (!caller) return [];
+    const shift = await ctx.db.get(args.shiftId);
+    if (!shift || !canManageOpportunity(caller, await ctx.db.get(shift.opportunityId))) return [];
     return await ctx.db
       .query("signUps")
       .withIndex("by_shiftId", (q) => q.eq("shiftId", args.shiftId))
@@ -43,6 +50,10 @@ export const listByShift = query({
 export const listByVolunteer = query({
   args: { volunteerId: v.id("users") },
   handler: async (ctx, args) => {
+    // Volunteers see only their own sign-ups; staff can see anyone's.
+    const caller = await getActiveUser(ctx);
+    if (!caller) return [];
+    if (args.volunteerId !== caller._id && !isStaff(caller)) return [];
     return await ctx.db
       .query("signUps")
       .withIndex("by_volunteerId", (q) => q.eq("volunteerId", args.volunteerId))
@@ -59,7 +70,7 @@ export const mySignUps = query({
       .query("users")
       .withIndex("by_clerkId", (q) => q.eq("clerkId", identity.tokenIdentifier))
       .unique();
-    if (!user) return [];
+    if (!user || !user.isActive) return [];
     const signUps = await ctx.db
       .query("signUps")
       .withIndex("by_volunteerId", (q) => q.eq("volunteerId", user._id))
@@ -92,7 +103,7 @@ export const listCompletedForVolunteer = query({
       .query("users")
       .withIndex("by_clerkId", (q) => q.eq("clerkId", identity.tokenIdentifier))
       .unique();
-    if (!user) return [];
+    if (!user || !user.isActive) return [];
     const signUps = await ctx.db
       .query("signUps")
       .withIndex("by_volunteerId", (q) => q.eq("volunteerId", user._id))
@@ -185,8 +196,10 @@ export const cancel = mutation({
 
     const signUp = await ctx.db.get(args.id);
     if (!signUp) throw new Error("Sign-up not found");
-    if (signUp.volunteerId !== caller._id && caller.role === "Volunteer") {
-      throw new Error("Unauthorized");
+    if (signUp.volunteerId !== caller._id) {
+      const shiftForAuth = await ctx.db.get(signUp.shiftId);
+      const opportunity = shiftForAuth ? await ctx.db.get(shiftForAuth.opportunityId) : null;
+      if (!canManageOpportunity(caller, opportunity)) throw new Error("Unauthorized");
     }
 
     const wasConfirmed = signUp.status === "Confirmed";

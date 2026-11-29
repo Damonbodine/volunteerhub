@@ -9,6 +9,7 @@ async function getCallerOrThrow(ctx: any) {
     .withIndex("by_clerkId", (q: any) => q.eq("clerkId", identity.tokenIdentifier))
     .unique();
   if (!caller) throw new Error("User not found");
+  if (!caller.isActive) throw new Error("Account not active");
   return caller;
 }
 
@@ -21,7 +22,7 @@ export const listForUser = query({
       .query("users")
       .withIndex("by_clerkId", (q) => q.eq("clerkId", identity.tokenIdentifier))
       .unique();
-    if (!user) return [];
+    if (!user || !user.isActive) return [];
 
     return await ctx.db
       .query("notifications")
@@ -40,7 +41,7 @@ export const getUnreadCount = query({
       .query("users")
       .withIndex("by_clerkId", (q) => q.eq("clerkId", identity.tokenIdentifier))
       .unique();
-    if (!user) return 0;
+    if (!user || !user.isActive) return 0;
 
     const unread = await ctx.db
       .query("notifications")
